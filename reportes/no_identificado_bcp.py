@@ -323,7 +323,7 @@ def render():
       )
 
       # ------------------------------------------------------------------------
-      # 3. PROCESAR REPORTE DE TARJETAS (SOLO EN BLANCO)
+      # 3. PROCESAR REPORTE DE TARJETAS (SOLO EN BLANCO Y SIN PEDIDO/COMPROBANTE)
       # ------------------------------------------------------------------------
       tarjetas_blanco_list = []
       if tarj_file:
@@ -349,6 +349,7 @@ def render():
           col_est = headers.get("Estado")
           col_monto = headers.get("Venta Final")
           col_fecha = headers.get("Fecha de la transaccion")
+          col_ped = headers.get("Nro. Pedido")
           col_comp = headers.get("Comprobante")
           col_cli = (
               headers.get("Nombre tarjetahabiente")
@@ -362,7 +363,7 @@ def render():
                 break
 
           moneda_std = (
-              "Dolares" if ("ME" in s.upper() or "USD" in s.upper()) else "Soles"
+              "Dolares" if ("ME" in s.upper() or "USD" in str(s).upper()) else "Soles"
           )
 
           for r in range(header_r + 1, ws_t.max_row + 1):
@@ -372,12 +373,18 @@ def render():
                 else ""
             )
             if est_val in ["aprobada", "abonada"]:
+              # Candado 1: Verificar si ya tiene Nro. Pedido o Comprobante registrado
+              val_ped = str(ws_t.cell(row=r, column=col_ped).value or "").strip() if col_ped else ""
+              val_comp = str(ws_t.cell(row=r, column=col_comp).value or "").strip() if col_comp else ""
+              if val_ped not in ["", "None", "-"] or val_comp not in ["", "None", "-"]:
+                continue
+
+              # Candado 2: Verificar que las celdas clave no tengan relleno físico
               c_id_venta = ws_t.cell(row=r, column=4)
               c_ref = ws_t.cell(row=r, column=col_id) if col_id else c_id_venta
               c_est = ws_t.cell(row=r, column=col_est)
               c_comp = ws_t.cell(row=r, column=col_comp) if col_comp else c_id_venta
 
-              # Descartar estrictamente cualquier celda pintada (amarillo, celeste, etc.)
               if (
                   is_white_fill(c_id_venta)
                   and is_white_fill(c_ref)
@@ -395,7 +402,6 @@ def render():
                 raw_comercio = ws_t.cell(row=r, column=col_com or 2).value
                 comercio_final = clean_comercio_nombre(raw_comercio, default_sheet_name=s)
 
-                # Obtener RUC dinámico si está en el archivo o usar por defecto
                 ruc_val = "20603632479"
                 if col_emp:
                   emp_str = str(ws_t.cell(row=r, column=col_emp).value or "")
@@ -413,8 +419,6 @@ def render():
                     "Cliente": str(val_cli or "").strip(),
                     "op_clean": op_cl,
                 })
-
-      df_tarj_nuevas = pd.DataFrame(tarjetas_blanco_list)
 
       # ------------------------------------------------------------------------
       # 4. PUNTO DE PARTIDA: REPORTE ANTERIOR DE TARJETAS
