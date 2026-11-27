@@ -172,8 +172,13 @@ def render():
         header_row = 1
         col_map = {}
         for r in range(1, 15):
-          row_vals = [ws_b.cell(row=r, column=c).value for c in range(1, ws_b.max_column + 1)]
-          row_str = " ".join([str(v).lower() for v in row_vals if v is not None])
+          row_vals = [
+              ws_b.cell(row=r, column=c).value
+              for c in range(1, ws_b.max_column + 1)
+          ]
+          row_str = " ".join(
+              [str(v).lower() for v in row_vals if v is not None]
+          )
           if "fecha" in row_str and "monto" in row_str:
             header_row = r
             for c, val in enumerate(row_vals, start=1):
@@ -234,7 +239,10 @@ def render():
                 "RUC / DNI": "",
                 "op_clean": op_cl,
             }
-            if "dolar" in str(mon_val).lower() or "usd" in str(mon_val).lower():
+            if (
+                "dolar" in str(mon_val).lower()
+                or "usd" in str(mon_val).lower()
+            ):
               unmatched_dolares.append(entry)
             else:
               unmatched_soles.append(entry)
@@ -265,7 +273,10 @@ def render():
               headers = {}
               header_r = 4
               for r in range(1, 10):
-                vals = [ws_p.cell(row=r, column=c).value for c in range(1, ws_p.max_column + 1)]
+                vals = [
+                    ws_p.cell(row=r, column=c).value
+                    for c in range(1, ws_p.max_column + 1)
+                ]
                 if any(v and "operaci" in str(v).lower() for v in vals):
                   header_r = r
                   for c, val in enumerate(vals, start=1):
@@ -284,19 +295,37 @@ def render():
               hist_rows = []
               for r in range(header_r + 1, ws_p.max_row + 1):
                 m_val = ws_p.cell(row=r, column=col_m).value if col_m else None
-                op_val = ws_p.cell(row=r, column=col_op).value if col_op else None
+                op_val = (
+                    ws_p.cell(row=r, column=col_op).value if col_op else None
+                )
                 if (
                     m_val is not None
                     and str(m_val).strip() not in ["", "None", "Monto"]
                 ):
                   hist_rows.append({
-                      "Fecha": ws_p.cell(row=r, column=col_f).value if col_f else "",
-                      "Descripción operación": str(ws_p.cell(row=r, column=col_desc).value or ""),
+                      "Fecha": (
+                          ws_p.cell(row=r, column=col_f).value if col_f else ""
+                      ),
+                      "Descripción operación": str(
+                          ws_p.cell(row=r, column=col_desc).value or ""
+                      ),
                       "Monto": safe_float(m_val),
                       "Nº operación": format_op_display(op_val),
-                      "Usuario": str(ws_p.cell(row=r, column=col_usr).value or "") if col_usr else "",
-                      "Detalle de la Operación - Rspta BCP": str(ws_p.cell(row=r, column=col_det).value or "") if col_det else "",
-                      "RUC / DNI": str(ws_p.cell(row=r, column=col_doc).value or "") if col_doc else "",
+                      "Usuario": (
+                          str(ws_p.cell(row=r, column=col_usr).value or "")
+                          if col_usr
+                          else ""
+                      ),
+                      "Detalle de la Operación - Rspta BCP": (
+                          str(ws_p.cell(row=r, column=col_det).value or "")
+                          if col_det
+                          else ""
+                      ),
+                      "RUC / DNI": (
+                          str(ws_p.cell(row=r, column=col_doc).value or "")
+                          if col_doc
+                          else ""
+                      ),
                       "op_clean": clean_op(op_val),
                   })
               df_hist = pd.DataFrame(hist_rows)
@@ -304,14 +333,19 @@ def render():
             st.warning(f"Aviso leyendo histórico {sheet_keywords}: {e}")
 
         if df_hist.empty:
-          return df_nuevos.drop_duplicates(subset=["op_clean"]) if not df_nuevos.empty else df_nuevos
+          return (
+              df_nuevos.drop_duplicates(subset=["op_clean"])
+              if not df_nuevos.empty
+              else df_nuevos
+          )
 
         if df_nuevos.empty:
           return df_hist.drop_duplicates(subset=["op_clean"])
 
-        # El reporte anterior es el punto de partida; solo agregamos operaciones nuevas que no estén ya en él
         ops_historicas = set(df_hist["op_clean"])
-        nuevos_filtrados = df_nuevos[~df_nuevos["op_clean"].isin(ops_historicas)].copy()
+        nuevos_filtrados = df_nuevos[
+            ~df_nuevos["op_clean"].isin(ops_historicas)
+        ].copy()
         res = pd.concat([df_hist, nuevos_filtrados], ignore_index=True)
         return res.drop_duplicates(subset=["op_clean"], keep="first")
 
@@ -337,10 +371,15 @@ def render():
           header_r = 4
           headers = {}
           for r in range(1, 10):
-            vals = [ws_t.cell(row=r, column=c).value for c in range(1, ws_t.max_column + 1)]
+            vals = [
+                ws_t.cell(row=r, column=c).value
+                for c in range(1, ws_t.max_column + 1)
+            ]
             if any(v and "transaccion" in str(v).lower() for v in vals):
               header_r = r
-              headers = {str(v).strip(): c for c, v in enumerate(vals, start=1) if v}
+              headers = {
+                  str(v).strip(): c for c, v in enumerate(vals, start=1) if v
+              }
               break
 
           col_emp = headers.get("Empresa")
@@ -363,7 +402,9 @@ def render():
                 break
 
           moneda_std = (
-              "Dolares" if ("ME" in s.upper() or "USD" in str(s).upper()) else "Soles"
+              "Dolares"
+              if ("ME" in s.upper() or "USD" in str(s).upper())
+              else "Soles"
           )
 
           for r in range(header_r + 1, ws_t.max_row + 1):
@@ -373,17 +414,31 @@ def render():
                 else ""
             )
             if est_val in ["aprobada", "abonada"]:
-              # Candado 1: Verificar si ya tiene Nro. Pedido o Comprobante registrado
-              val_ped = str(ws_t.cell(row=r, column=col_ped).value or "").strip() if col_ped else ""
-              val_comp = str(ws_t.cell(row=r, column=col_comp).value or "").strip() if col_comp else ""
-              if val_ped not in ["", "None", "-"] or val_comp not in ["", "None", "-"]:
+              # Candado 1: Descartar si ya tiene Nro. Pedido o Comprobante
+              val_ped = (
+                  str(ws_t.cell(row=r, column=col_ped).value or "").strip()
+                  if col_ped
+                  else ""
+              )
+              val_comp = (
+                  str(ws_t.cell(row=r, column=col_comp).value or "").strip()
+                  if col_comp
+                  else ""
+              )
+              if val_ped not in ["", "None", "-"] or val_comp not in [
+                  "",
+                  "None",
+                  "-",
+              ]:
                 continue
 
-              # Candado 2: Verificar que las celdas clave no tengan relleno físico
+              # Candado 2: Verificar que las celdas clave estén estrictamente en blanco
               c_id_venta = ws_t.cell(row=r, column=4)
               c_ref = ws_t.cell(row=r, column=col_id) if col_id else c_id_venta
               c_est = ws_t.cell(row=r, column=col_est)
-              c_comp = ws_t.cell(row=r, column=col_comp) if col_comp else c_id_venta
+              c_comp = (
+                  ws_t.cell(row=r, column=col_comp) if col_comp else c_id_venta
+              )
 
               if (
                   is_white_fill(c_id_venta)
@@ -391,16 +446,30 @@ def render():
                   and is_white_fill(c_est)
                   and is_white_fill(c_comp)
               ):
-                raw_id = ws_t.cell(row=r, column=col_id).value if col_id else ""
+                raw_id = (
+                    ws_t.cell(row=r, column=col_id).value if col_id else ""
+                )
                 op_cl = clean_op(raw_id)
                 if not op_cl:
                   continue
 
-                val_monto = ws_t.cell(row=r, column=col_monto).value if col_monto else 0.0
-                val_fecha = ws_t.cell(row=r, column=col_fecha).value if col_fecha else ""
-                val_cli = ws_t.cell(row=r, column=col_cli).value if col_cli else ""
+                val_monto = (
+                    ws_t.cell(row=r, column=col_monto).value
+                    if col_monto
+                    else 0.0
+                )
+                val_fecha = (
+                    ws_t.cell(row=r, column=col_fecha).value
+                    if col_fecha
+                    else ""
+                )
+                val_cli = (
+                    ws_t.cell(row=r, column=col_cli).value if col_cli else ""
+                )
                 raw_comercio = ws_t.cell(row=r, column=col_com or 2).value
-                comercio_final = clean_comercio_nombre(raw_comercio, default_sheet_name=s)
+                comercio_final = clean_comercio_nombre(
+                    raw_comercio, default_sheet_name=s
+                )
 
                 ruc_val = "20603632479"
                 if col_emp:
@@ -420,6 +489,8 @@ def render():
                     "op_clean": op_cl,
                 })
 
+      df_tarj_nuevas = pd.DataFrame(tarjetas_blanco_list)
+
       # ------------------------------------------------------------------------
       # 4. PUNTO DE PARTIDA: REPORTE ANTERIOR DE TARJETAS
       # ------------------------------------------------------------------------
@@ -438,10 +509,17 @@ def render():
               headers = {}
               header_r = 4
               for r in range(1, 10):
-                vals = [ws_p.cell(row=r, column=c).value for c in range(1, ws_p.max_column + 1)]
+                vals = [
+                    ws_p.cell(row=r, column=c).value
+                    for c in range(1, ws_p.max_column + 1)
+                ]
                 if any(v and "id operaci" in str(v).lower() for v in vals):
                   header_r = r
-                  headers = {str(v).strip(): c for c, v in enumerate(vals, start=1) if v}
+                  headers = {
+                      str(v).strip(): c
+                      for c, v in enumerate(vals, start=1)
+                      if v
+                  }
                   break
 
               col_ruc = headers.get("RUC")
@@ -461,15 +539,40 @@ def render():
                       m_val is not None
                       and str(m_val).strip() not in ["", "None", "Monto"]
                   ):
-                    raw_com = ws_p.cell(row=r, column=col_com).value if col_com else ""
+                    raw_com = (
+                        ws_p.cell(row=r, column=col_com).value
+                        if col_com
+                        else ""
+                    )
                     hist_rows.append({
-                        "RUC": str(ws_p.cell(row=r, column=col_ruc).value or "20603632479").strip() if col_ruc else "20603632479",
+                        "RUC": (
+                            str(
+                                ws_p.cell(row=r, column=col_ruc).value
+                                or "20603632479"
+                            ).strip()
+                            if col_ruc
+                            else "20603632479"
+                        ),
                         "Cod. Comercio": clean_comercio_nombre(raw_com),
-                        "Moneda": str(ws_p.cell(row=r, column=col_mon).value or "").strip() if col_mon else "",
-                        "Fecha operación": ws_p.cell(row=r, column=col_f).value if col_f else "",
+                        "Moneda": (
+                            str(
+                                ws_p.cell(row=r, column=col_mon).value or ""
+                            ).strip()
+                            if col_mon
+                            else ""
+                        ),
+                        "Fecha operación": (
+                            ws_p.cell(row=r, column=col_f).value if col_f else ""
+                        ),
                         "ID Operación": format_op_display(id_val),
                         "Monto": safe_float(m_val),
-                        "Cliente": str(ws_p.cell(row=r, column=col_cli).value or "").strip() if col_cli else "",
+                        "Cliente": (
+                            str(
+                                ws_p.cell(row=r, column=col_cli).value or ""
+                            ).strip()
+                            if col_cli
+                            else ""
+                        ),
                         "op_clean": clean_op(id_val),
                     })
                 df_hist = pd.DataFrame(hist_rows)
@@ -477,13 +580,19 @@ def render():
             st.warning(f"Aviso leyendo histórico tarjetas: {e}")
 
         if df_hist.empty:
-          return df_nuevas.drop_duplicates(subset=["op_clean"]) if not df_nuevas.empty else df_nuevas
+          return (
+              df_nuevas.drop_duplicates(subset=["op_clean"])
+              if not df_nuevas.empty
+              else df_nuevas
+          )
 
         if df_nuevas.empty:
           return df_hist.drop_duplicates(subset=["op_clean"])
 
         ops_historicas = set(df_hist["op_clean"])
-        nuevas_filtradas = df_nuevas[~df_nuevas["op_clean"].isin(ops_historicas)].copy()
+        nuevas_filtradas = df_nuevas[
+            ~df_nuevas["op_clean"].isin(ops_historicas)
+        ].copy()
         res = pd.concat([df_hist, nuevas_filtradas], ignore_index=True)
         return res.drop_duplicates(subset=["op_clean"], keep="first")
 
@@ -497,20 +606,25 @@ def render():
       wb_out = openpyxl.Workbook()
       wb_out.remove(wb_out.active)
 
-      # Estilos visuales
-      navy_fill = PatternFill(start_color="000080", end_color="000080", fill_type="solid")
+      navy_fill = PatternFill(
+          start_color="000080", end_color="000080", fill_type="solid"
+      )
       header_font = Font(name="Calibri", size=11, bold=True, color="FFFFFF")
       title_font = Font(name="Calibri", size=13, bold=True, color="000000")
 
-      # Diferenciación por año y mes
-      fill_anio_anterior = PatternFill(start_color="E8EEF5", end_color="E8EEF5", fill_type="solid")
+      fill_anio_anterior = PatternFill(
+          start_color="E8EEF5", end_color="E8EEF5", fill_type="solid"
+      )
       font_anio_anterior = Font(name="Calibri", size=10, color="334155")
 
-      fill_mes_par = PatternFill(start_color="F8FAFC", end_color="F8FAFC", fill_type="solid")
-      fill_mes_impar = PatternFill(start_color="FFFFFF", end_color="FFFFFF", fill_type="solid")
+      fill_mes_par = PatternFill(
+          start_color="F8FAFC", end_color="F8FAFC", fill_type="solid"
+      )
+      fill_mes_impar = PatternFill(
+          start_color="FFFFFF", end_color="FFFFFF", fill_type="solid"
+      )
       font_anio_actual = Font(name="Calibri", size=10, color="000000")
 
-      # Bordes
       thin_gray = Side(style="thin", color="E2E8F0")
       med_navy = Side(style="medium", color="1E3A8A")
       thin_accent = Side(style="thin", color="64748B")
@@ -519,13 +633,17 @@ def render():
 
       def apply_row_aesthetics(ws, r_idx, col_start, col_end, dt_val, prev_dt_val):
         is_prev_year = pd.notna(dt_val) and dt_val.year < anio_actual
-        prev_was_curr_year = pd.notna(prev_dt_val) and prev_dt_val.year >= anio_actual
+        prev_was_curr_year = (
+            pd.notna(prev_dt_val) and prev_dt_val.year >= anio_actual
+        )
 
-        # Determinar cambio de mes o cambio de año
         month_changed = (
             pd.notna(dt_val)
             and pd.notna(prev_dt_val)
-            and (dt_val.year != prev_dt_val.year or dt_val.month != prev_dt_val.month)
+            and (
+                dt_val.year != prev_dt_val.year
+                or dt_val.month != prev_dt_val.month
+            )
         )
         year_boundary = is_prev_year and prev_was_curr_year
 
@@ -537,7 +655,6 @@ def render():
           row_fill = fill_mes_par if (m_num % 2 == 0) else fill_mes_impar
           row_font = font_anio_actual
 
-        # Definir borde superior separador
         if year_boundary:
           top_side = med_navy
         elif month_changed:
@@ -591,41 +708,73 @@ def render():
               if pd.notna(dt_curr)
               else str(row.get("Fecha", ""))[:10]
           )
-          ws.cell(row=r_idx, column=2, value=f_val).alignment = Alignment(horizontal="center")
-          ws.cell(row=r_idx, column=3, value=str(row.get("Descripción operación", "")))
+          ws.cell(row=r_idx, column=2, value=f_val).alignment = Alignment(
+              horizontal="center"
+          )
+          ws.cell(
+              row=r_idx, column=3, value=str(row.get("Descripción operación", ""))
+          )
 
-          m_cell = ws.cell(row=r_idx, column=4, value=safe_float(row.get("Monto", 0)))
+          m_cell = ws.cell(
+              row=r_idx, column=4, value=safe_float(row.get("Monto", 0))
+          )
           m_cell.number_format = "#,##0.00"
           m_cell.alignment = Alignment(horizontal="right")
 
-          c_op = ws.cell(row=r_idx, column=5, value=str(row.get("Nº operación", "")))
+          c_op = ws.cell(
+              row=r_idx, column=5, value=str(row.get("Nº operación", ""))
+          )
           c_op.number_format = "@"
           c_op.alignment = Alignment(horizontal="center")
 
-          ws.cell(row=r_idx, column=6, value=str(row.get("Usuario", ""))).alignment = Alignment(horizontal="center")
-          ws.cell(row=r_idx, column=7, value=str(row.get("Detalle de la Operación - Rspta BCP", "")))
-          ws.cell(row=r_idx, column=8, value=str(row.get("RUC / DNI", ""))).alignment = Alignment(horizontal="center")
+          ws.cell(
+              row=r_idx, column=6, value=str(row.get("Usuario", ""))
+          ).alignment = Alignment(horizontal="center")
+          ws.cell(
+              row=r_idx,
+              column=7,
+              value=str(row.get("Detalle de la Operación - Rspta BCP", "")),
+          )
+          ws.cell(
+              row=r_idx, column=8, value=str(row.get("RUC / DNI", ""))
+          ).alignment = Alignment(horizontal="center")
 
           apply_row_aesthetics(ws, r_idx, 2, 8, dt_curr, prev_dt)
           prev_dt = dt_curr
           r_idx += 1
 
         ws.column_dimensions["A"].width = 3.0
-        widths = {"B": 14, "C": 28, "D": 14, "E": 16, "F": 12, "G": 38, "H": 18}
+        widths = {
+            "B": 14,
+            "C": 28,
+            "D": 14,
+            "E": 16,
+            "F": 12,
+            "G": 38,
+            "H": 18,
+        }
         for col_l, w in widths.items():
           ws.column_dimensions[col_l].width = w
 
       build_bank_sheet(
-          wb_out, "FP Soles", "DEPOSITOS NO IDENTIFICADOS - SOLES", soles_final
+          wb_out,
+          "FP Soles",
+          "DEPOSITOS NO IDENTIFICADOS - SOLES",
+          soles_final,
       )
       build_bank_sheet(
-          wb_out, "FP Dolares", "DEPOSITOS NO IDENTIFICADOS - DOLARES", dolares_final
+          wb_out,
+          "FP Dolares",
+          "DEPOSITOS NO IDENTIFICADOS - DOLARES",
+          dolares_final,
       )
 
       if not df_tarjetas_final.empty:
         ws_t = wb_out.create_sheet(title="TARJETAS")
         ws_t.views.sheetView[0].showGridLines = True
-        ws_t.cell(row=2, column=2, value="TARJETAS NO IDENTIFICADOS").font = title_font
+        ws_t.cell(
+            row=2, column=2, value="TARJETAS NO IDENTIFICADOS"
+        ).font = title_font
 
         headers_t = [
             "RUC",
@@ -643,29 +792,43 @@ def render():
           cell.alignment = Alignment(horizontal="center", vertical="center")
 
         df_t_sorted = df_tarjetas_final.copy()
-        df_t_sorted["Fecha_sort"] = df_t_sorted["Fecha operación"].apply(smart_parse_date)
+        df_t_sorted["Fecha_sort"] = df_t_sorted["Fecha operación"].apply(
+            smart_parse_date
+        )
         df_t_sorted = df_t_sorted.sort_values(by="Fecha_sort", ascending=False)
 
         r_idx = 5
         prev_dt = None
         for _, row in df_t_sorted.iterrows():
           dt_curr = row["Fecha_sort"]
-          ws_t.cell(row=r_idx, column=2, value=str(row.get("RUC", "20603632479"))).alignment = Alignment(horizontal="center")
-          ws_t.cell(row=r_idx, column=3, value=str(row.get("Cod. Comercio", ""))).alignment = Alignment(horizontal="center")
-          ws_t.cell(row=r_idx, column=4, value=str(row.get("Moneda", ""))).alignment = Alignment(horizontal="center")
+          ws_t.cell(
+              row=r_idx, column=2, value=str(row.get("RUC", "20603632479"))
+          ).alignment = Alignment(horizontal="center")
+          ws_t.cell(
+              row=r_idx, column=3, value=str(row.get("Cod. Comercio", ""))
+          ).alignment = Alignment(horizontal="center")
+          ws_t.cell(
+              row=r_idx, column=4, value=str(row.get("Moneda", ""))
+          ).alignment = Alignment(horizontal="center")
 
           f_op = (
               dt_curr.strftime("%Y-%m-%d")
               if pd.notna(dt_curr)
               else str(row.get("Fecha operación", ""))[:10]
           )
-          ws_t.cell(row=r_idx, column=5, value=f_op).alignment = Alignment(horizontal="center")
+          ws_t.cell(row=r_idx, column=5, value=f_op).alignment = Alignment(
+              horizontal="center"
+          )
 
-          c_op_t = ws_t.cell(row=r_idx, column=6, value=str(row.get("ID Operación", "")))
+          c_op_t = ws_t.cell(
+              row=r_idx, column=6, value=str(row.get("ID Operación", ""))
+          )
           c_op_t.number_format = "@"
           c_op_t.alignment = Alignment(horizontal="center")
 
-          m_cell = ws_t.cell(row=r_idx, column=7, value=safe_float(row.get("Monto", 0)))
+          m_cell = ws_t.cell(
+              row=r_idx, column=7, value=safe_float(row.get("Monto", 0))
+          )
           m_cell.number_format = "#,##0.00"
           m_cell.alignment = Alignment(horizontal="right")
 
@@ -676,7 +839,15 @@ def render():
           r_idx += 1
 
         ws_t.column_dimensions["A"].width = 3.0
-        widths_t = {"B": 16, "C": 15, "D": 12, "E": 16, "F": 22, "G": 14, "H": 35}
+        widths_t = {
+            "B": 16,
+            "C": 15,
+            "D": 12,
+            "E": 16,
+            "F": 22,
+            "G": 14,
+            "H": 35,
+        }
         for col_l, w in widths_t.items():
           ws_t.column_dimensions[col_l].width = w
 
