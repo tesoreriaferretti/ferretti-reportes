@@ -1,6 +1,6 @@
+from datetime import datetime
 import io
 import re
-from datetime import datetime
 import openpyxl
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 import pandas as pd
@@ -43,6 +43,7 @@ def smart_parse_date(val):
 
 
 def load_smart(file_obj, sheet_name=0, keywords=["fecha", "monto"]):
+  file_obj.seek(0)
   df_raw = pd.read_excel(file_obj, sheet_name=sheet_name, header=None)
   header_idx = 0
   for idx, row in df_raw.head(15).iterrows():
@@ -106,20 +107,30 @@ def render():
       return
 
     with st.spinner("Procesando cruce de conciliación..."):
+      # 1. ODOO: Excluir solo Columna I ('Borrador' y 'Cancelado')
       df_odoo = load_smart(
           odoo_file, sheet_name=0, keywords=["fecha", "diario", "importe"]
       )
-      estado_col = [c for c in df_odoo.columns if "estado" in c.lower()]
+      estado_col = (
+          df_odoo.columns[8]
+          if len(df_odoo.columns) > 8
+          else next((c for c in df_odoo.columns if "estado" in c.lower()), None)
+      )
       if estado_col:
         df_odoo = df_odoo[
-            df_odoo[estado_col[0]].astype(str).str.strip().str.lower()
-            != "cancelado"
+            ~df_odoo[estado_col]
+            .astype(str)
+            .str.strip()
+            .str.lower()
+            .isin(["borrador", "cancelado"])
         ].copy()
 
       df_odoo["op_display"] = df_odoo["Numero de operacion"].apply(
           format_op_display
       )
       df_odoo["op_clean"] = df_odoo["Numero de operacion"].apply(clean_op)
+      df_odoo["Monto_num"] = df_odoo["Importe con signo"].apply(safe_float)
+      df_odoo["Monto_key"] = df_odoo["Monto_num"].round(2)
       df_odoo["Fecha_dt"] = df_odoo["Fecha"].apply(smart_parse_date)
       df_odoo["Fecha_op_dt"] = df_odoo["Fecha de operacion"].apply(
           smart_parse_date
@@ -131,6 +142,8 @@ def render():
       anio_corte = max_fecha_corte.year
       fecha_corte_str = max_fecha_corte.strftime("%d %m %y")
 
+      # 2. BCP: Preservar 100% de ingresos del mes (sin borrar repetidas de distinto importe)
+      bcp_file.seek(0)
       xls_bcp = pd.ExcelFile(bcp_file)
       sheet_bcp = (
           "Movimientos"
@@ -144,6 +157,7 @@ def render():
       df_bcp["op_display"] = df_bcp["Nº operación"].apply(format_op_display)
       df_bcp["op_clean"] = df_bcp["Nº operación"].apply(clean_op)
       df_bcp["Monto_num"] = df_bcp["Monto"].apply(safe_float)
+      df_bcp["Monto_key"] = df_bcp["Monto_num"].round(2)
 
       is_egreso = (
           df_bcp["OBSERVACIONES"]
@@ -157,11 +171,17 @@ def render():
           & (~is_egreso)
       ].copy()
 
+      # Identificador único por fila para no perder duplicados con distinto monto
+      df_bcp_mes = df_bcp_mes.reset_index(drop=True)
+      df_bcp_mes["row_id_bcp"] = df_bcp_mes.index
+
+      # 3. TARJETAS (Culqi y MPago)
       mapa_tarjeta_a_banco = {}
       mapa_banco_display = {}
       tarjetas_detalle_no_odoo = []
 
       if tarj_file:
+        tarj_file.seek(0)
         wb_tarj = openpyxl.load_workbook(tarj_file, data_only=True)
         for s in [
             "Culqi POS MN",
@@ -191,11 +211,14 @@ def render():
                     and f_dt.month == mes_corte
                     and f_dt.year == anio_corte
                 ):
+                  m_t = safe_float(val_z)
                   tarjetas_detalle_no_odoo.append({
                       "op_clean": val_ah,
                       "op_display": disp_ah,
                       "Numero de operacion": disp_ah,
-                      "Importe con signo": safe_float(val_z),
+                      "Importe con signo": m_t,
+                      "Monto_num": m_t,
+                      "Monto_key": round(m_t, 2),
                       "Fecha de operacion": str(val_i)[:10],
                       "op_banco_puente": val_bc,
                       "Origen": "TARJETA_NO_ODOO",
@@ -224,9 +247,11 @@ def render():
           df_odoo["op_clean"].map(mapa_tarjeta_a_banco).fillna("")
       )
 
+      # 4. BANCOS ANTERIOR (Tránsito mes anterior)
       odoo_transito_anterior = []
       if bancos_ant_file:
         try:
+          bancos_ant_file.seek(0)
           wb_ba = openpyxl.load_workbook(bancos_ant_file, data_only=True)
           ws_ba = wb_ba.active
           for r in range(2, ws_ba.max_row + 1):
@@ -246,12 +271,15 @@ def render():
               raw_b_op = ws_ba.cell(row=r, column=15).value
               op_val, b_op_val = clean_op(raw_op), clean_op(raw_b_op)
               if op_val:
+                m_ant = safe_float(ws_ba.cell(row=r, column=5).value)
                 odoo_transito_anterior.append({
                     "Fecha": ws_ba.cell(row=r, column=1).value,
                     "Nombre": ws_ba.cell(row=r, column=2).value,
                     "Diario": ws_ba.cell(row=r, column=3).value,
                     "Cliente/Proveedor": ws_ba.cell(row=r, column=4).value,
-                    "Importe con signo": ws_ba.cell(row=r, column=5).value,
+                    "Importe con signo": m_ant,
+                    "Monto_num": m_ant,
+                    "Monto_key": round(m_ant, 2),
                     "Numero de operacion": format_op_display(raw_op),
                     "op_display": format_op_display(raw_op),
                     "Fecha de operacion": ws_ba.cell(row=r, column=7).value,
@@ -307,6 +335,11 @@ def render():
         ].apply(smart_parse_date)
         df_odoo = pd.concat([df_odoo, df_tarj_no_odoo], ignore_index=True)
 
+      # Identificador único por fila de Odoo
+      df_odoo = df_odoo.reset_index(drop=True)
+      df_odoo["row_id_odoo"] = df_odoo.index
+
+      # 5. CLASIFICACIÓN Y CRUCE 1 A 1 (Por operación y monto)
       obs_b = df_bcp_mes["OBSERVACIONES"].astype(str).str.strip()
       is_especial_banco = obs_b.str.contains(
           "Cambio de Moneda|DUPLICADO BCP|Transferencia No Realizada|Extorno",
@@ -345,20 +378,47 @@ def render():
       ].copy()
       df_odoo_tarj = df_odoo[is_tarjeta_odoo].copy()
 
-      cruce_1a1 = df_bcp_reg.merge(
-          df_odoo_reg, on="op_clean", how="inner", suffixes=("_bcp", "_odoo")
-      ).drop_duplicates(subset=["op_clean"])
-      sort_col = (
-          "Monto_num_bcp" if "Monto_num_bcp" in cruce_1a1.columns else "Monto_num"
-      )
-      cruce_1a1 = cruce_1a1.sort_values(by=sort_col, ascending=True)
+      # Emparejamiento 1 a 1 sin perder duplicados con distinto importe
+      pares_1a1 = []
+      bcp_usados = set()
+      odoo_usados = set()
 
-      ops_matched_1a1 = set(cruce_1a1["op_clean"])
+      # Pasada 1: Coincidencia exacta por (op_clean + Monto_key)
+      for _, r_b in df_bcp_reg.iterrows():
+        if not r_b["op_clean"]:
+          continue
+        cand = df_odoo_reg[
+            (df_odoo_reg["op_clean"] == r_b["op_clean"])
+            & (df_odoo_reg["Monto_key"] == r_b["Monto_key"])
+            & (~df_odoo_reg["row_id_odoo"].isin(odoo_usados))
+        ]
+        if not cand.empty:
+          r_o = cand.iloc[0]
+          pares_1a1.append((r_b, r_o))
+          bcp_usados.add(r_b["row_id_bcp"])
+          odoo_usados.add(r_o["row_id_odoo"])
+
+      # Pasada 2: Coincidencia por op_clean si hubo diferencia de céntimos
+      for _, r_b in df_bcp_reg.iterrows():
+        if r_b["row_id_bcp"] in bcp_usados or not r_b["op_clean"]:
+          continue
+        cand = df_odoo_reg[
+            (df_odoo_reg["op_clean"] == r_b["op_clean"])
+            & (~df_odoo_reg["row_id_odoo"].isin(odoo_usados))
+        ]
+        if not cand.empty:
+          r_o = cand.iloc[0]
+          pares_1a1.append((r_b, r_o))
+          bcp_usados.add(r_b["row_id_bcp"])
+          odoo_usados.add(r_o["row_id_odoo"])
+
+      pares_1a1.sort(key=lambda x: x[0]["Monto_num"])
+
       df_bcp_especiales_sorted = df_bcp_especiales.sort_values(
           by=["OBSERVACIONES", "Fecha_dt"], ascending=[True, True]
       )
       df_bcp_no_id = df_bcp_reg[
-          ~df_bcp_reg["op_clean"].isin(ops_matched_1a1)
+          ~df_bcp_reg["row_id_bcp"].isin(bcp_usados)
       ].copy()
       df_bcp_no_id_sorted = df_bcp_no_id.sort_values(
           by=["Fecha_dt", "Monto_num"], ascending=[True, True]
@@ -368,9 +428,11 @@ def render():
       df_tarj_conciliadas = df_odoo_tarj[
           df_odoo_tarj["op_banco_puente"].isin(bcp_tarj_ops)
       ].copy()
-      mapa_fecha_banco = df_bcp_tarjetas.set_index("op_clean")[
-          "Fecha_dt"
-      ].to_dict()
+      mapa_fecha_banco = (
+          df_bcp_tarjetas.drop_duplicates(subset=["op_clean"])
+          .set_index("op_clean")["Fecha_dt"]
+          .to_dict()
+      )
       df_tarj_conciliadas["Fecha_banco_lote"] = df_tarj_conciliadas[
           "op_banco_puente"
       ].map(mapa_fecha_banco)
@@ -386,6 +448,7 @@ def render():
           ascending=[True, True, True],
       )
 
+      # 6. GENERACIÓN DE EXCEL (Con tu estética original intacta)
       wb = openpyxl.Workbook()
       ws = wb.active
       ws.title = "Sheet1"
@@ -610,24 +673,22 @@ def render():
             c_item.fill = fill
 
       curr_r = 2
-      banco_escritos = set()
+      banco_filas_escritas = set()
 
       for _, r_b in df_bcp_especiales_sorted.iterrows():
         write_banco_row(ws, curr_r, r_b)
-        banco_escritos.add(r_b["op_clean"])
+        banco_filas_escritas.add(r_b["row_id_bcp"])
         curr_r += 1
 
       for _, r_b in df_bcp_no_id_sorted.iterrows():
         write_banco_row(ws, curr_r, r_b)
-        banco_escritos.add(r_b["op_clean"])
+        banco_filas_escritas.add(r_b["row_id_bcp"])
         curr_r += 1
 
-      for _, r_c in cruce_1a1.iterrows():
-        b_row = df_bcp_reg[df_bcp_reg["op_clean"] == r_c["op_clean"]].iloc[0]
-        o_row = df_odoo_reg[df_odoo_reg["op_clean"] == r_c["op_clean"]].iloc[0]
+      for b_row, o_row in pares_1a1:
         write_odoo_row(ws, curr_r, o_row)
         write_banco_row(ws, curr_r, b_row, fill=fill_yellow)
-        banco_escritos.add(b_row["op_clean"])
+        banco_filas_escritas.add(b_row["row_id_bcp"])
         curr_r += 1
 
       for _, r_o in df_odoo_meses_ant.sort_values(by="Fecha_op_dt").iterrows():
@@ -635,7 +696,7 @@ def render():
         curr_r += 1
 
       df_odoo_reg_sin_match = df_odoo_reg[
-          ~df_odoo_reg["op_clean"].isin(ops_matched_1a1)
+          ~df_odoo_reg["row_id_odoo"].isin(odoo_usados)
       ].copy()
       for _, r_o in df_odoo_reg_sin_match.iterrows():
         write_odoo_row(ws, curr_r, r_o)
@@ -645,11 +706,12 @@ def render():
           "op_banco_puente", sort=False
       )
       for op_lote, group_odoo in grupos_tarj_conciliadas:
-        match_banco_lote = df_bcp_tarjetas[
-            df_bcp_tarjetas["op_clean"] == op_lote
+        match_banco_lotes = df_bcp_tarjetas[
+            (df_bcp_tarjetas["op_clean"] == op_lote)
+            & (~df_bcp_tarjetas["row_id_bcp"].isin(banco_filas_escritas))
         ]
         banco_row_to_write = (
-            match_banco_lote.iloc[0] if not match_banco_lote.empty else None
+            match_banco_lotes.iloc[0] if not match_banco_lotes.empty else None
         )
         first_item = True
         for _, r_o in group_odoo.iterrows():
@@ -673,24 +735,24 @@ def render():
           write_odoo_row(ws, curr_r, r_o, fill=c_fill)
           if first_item and banco_row_to_write is not None:
             write_banco_row(ws, curr_r, banco_row_to_write, fill=fill_yellow)
-            banco_escritos.add(banco_row_to_write["op_clean"])
+            banco_filas_escritas.add(banco_row_to_write["row_id_bcp"])
             first_item = False
           curr_r += 1
 
       tarjetas_restantes = df_bcp_tarjetas[
-          ~df_bcp_tarjetas["op_clean"].isin(banco_escritos)
+          ~df_bcp_tarjetas["row_id_bcp"].isin(banco_filas_escritas)
       ].sort_values(by="Fecha_dt", ascending=True)
       for _, r_b in tarjetas_restantes.iterrows():
         write_banco_row(ws, curr_r, r_b, fill=fill_yellow)
-        banco_escritos.add(r_b["op_clean"])
+        banco_filas_escritas.add(r_b["row_id_bcp"])
         curr_r += 1
 
       banco_faltante = df_bcp_mes[
-          ~df_bcp_mes["op_clean"].isin(banco_escritos)
+          ~df_bcp_mes["row_id_bcp"].isin(banco_filas_escritas)
       ].sort_values(by="Fecha_dt", ascending=True)
       for _, r_b in banco_faltante.iterrows():
         write_banco_row(ws, curr_r, r_b)
-        banco_escritos.add(r_b["op_clean"])
+        banco_filas_escritas.add(r_b["row_id_bcp"])
         curr_r += 1
 
       for _, r_o in df_tarj_sin_conciliar.iterrows():
