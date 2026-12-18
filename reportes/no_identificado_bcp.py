@@ -239,9 +239,19 @@ def render():
                 "RUC / DNI": "",
                 "op_clean": op_cl,
             }
+            # Normalización de moneda (evita que "Dólares" con tilde caiga en Soles)
+            mon_clean = (
+                str(mon_val or "")
+                .strip()
+                .lower()
+                .replace("ó", "o")
+                .replace("á", "a")
+            )
             if (
-                "dolar" in str(mon_val).lower()
-                or "usd" in str(mon_val).lower()
+                "dolar" in mon_clean
+                or "usd" in mon_clean
+                or mon_clean == "me"
+                or "$" in mon_clean
             ):
               unmatched_dolares.append(entry)
             else:
@@ -357,7 +367,7 @@ def render():
       )
 
       # ------------------------------------------------------------------------
-      # 3. PROCESAR REPORTE DE TARJETAS (SOLO EN BLANCO Y SIN PEDIDO/COMPROBANTE)
+      # 3. PROCESAR REPORTE DE TARJETAS (FILTRO POR COLUMNA "AK" = COLUMNA 37)
       # ------------------------------------------------------------------------
       tarjetas_blanco_list = []
       if tarj_file:
@@ -388,8 +398,6 @@ def render():
           col_est = headers.get("Estado")
           col_monto = headers.get("Venta Final")
           col_fecha = headers.get("Fecha de la transaccion")
-          col_ped = headers.get("Nro. Pedido")
-          col_comp = headers.get("Comprobante")
           col_cli = (
               headers.get("Nombre tarjetahabiente")
               or headers.get("Nombre y Apellido")
@@ -414,38 +422,9 @@ def render():
                 else ""
             )
             if est_val in ["aprobada", "abonada"]:
-              # Candado 1: Descartar si ya tiene Nro. Pedido o Comprobante
-              val_ped = (
-                  str(ws_t.cell(row=r, column=col_ped).value or "").strip()
-                  if col_ped
-                  else ""
-              )
-              val_comp = (
-                  str(ws_t.cell(row=r, column=col_comp).value or "").strip()
-                  if col_comp
-                  else ""
-              )
-              if val_ped not in ["", "None", "-"] or val_comp not in [
-                  "",
-                  "None",
-                  "-",
-              ]:
-                continue
-
-              # Candado 2: Verificar que las celdas clave estén estrictamente en blanco
-              c_id_venta = ws_t.cell(row=r, column=4)
-              c_ref = ws_t.cell(row=r, column=col_id) if col_id else c_id_venta
-              c_est = ws_t.cell(row=r, column=col_est)
-              c_comp = (
-                  ws_t.cell(row=r, column=col_comp) if col_comp else c_id_venta
-              )
-
-              if (
-                  is_white_fill(c_id_venta)
-                  and is_white_fill(c_ref)
-                  and is_white_fill(c_est)
-                  and is_white_fill(c_comp)
-              ):
+              # Solo entran las que NO tienen color o son blancas en la columna "AK" (37)
+              c_ak = ws_t.cell(row=r, column=37)
+              if is_white_fill(c_ak):
                 raw_id = (
                     ws_t.cell(row=r, column=col_id).value if col_id else ""
                 )
